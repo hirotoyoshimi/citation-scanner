@@ -1,15 +1,19 @@
 {
   "name": "citation-scanner",
   "private": true,
+  "packageManager": "pnpm@10.28.0",
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
+    "ocr-assets": "node scripts/copy-ocr-assets.mjs",
+    "dev": "pnpm ocr-assets && vite",
+    "build": "pnpm ocr-assets && tsc -b && vite build",
     "lint": "oxlint",
+    "test": "node --test src/*.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
     "@tesseract.js-data/deu": "^1.0.0",
     "@tesseract.js-data/eng": "^1.0.0",
     "@tesseract.js-data/fra": "^1.0.0",
@@ -17,7 +21,8 @@
     "@tesseract.js-data/jpn_vert": "^1.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "tesseract.js": "^7.0.0"
+    "tesseract.js": "^7.0.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
