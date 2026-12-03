@@ -4,9 +4,11 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
+    "ocr-assets": "node scripts/copy-ocr-assets.mjs",
+    "dev": "pnpm ocr-assets && vite",
+    "build": "pnpm ocr-assets && tsc -b && vite build",
     "lint": "oxlint",
+    "test": "node --test src/*.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {
