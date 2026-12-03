@@ -16,9 +16,13 @@ type Engine = 'claude' | 'local'
 
 type Item = Entry & { id: number; checked: boolean }
 
+// localStorage is shared by every site on the same origin, and on GitHub Pages
+// that is all of one account's project sites, so keep our keys under a prefix.
+const STORAGE_PREFIX = 'citation-scanner:'
+
 function load<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(key)
+    const raw = localStorage.getItem(STORAGE_PREFIX + key)
     return raw === null ? fallback : (JSON.parse(raw).value ?? fallback)
   } catch {
     return fallback
@@ -27,7 +31,7 @@ function load<T>(key: string, fallback: T): T {
 
 function save(key: string, value: unknown) {
   try {
-    localStorage.setItem(key, JSON.stringify({ value }))
+    localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify({ value }))
   } catch {
     // Private browsing or storage disabled: the setting just won't persist.
   }
