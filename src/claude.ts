@@ -1,6 +1,7 @@
-// Reads a photographed page with the Claude API: recognises the text, picks
-// the cited works out of the running prose and normalises the numerals, in
-// one request. The key is the user's own and is sent only to the API.
+// Reads a page with the Claude API — a photo, a screenshot, or text copied
+// from a PDF: picks the cited works out of the running prose and normalises
+// the numerals, in one request. The key is the user's own and is sent only to
+// the API.
 
 import Anthropic from '@anthropic-ai/sdk'
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
@@ -32,6 +33,9 @@ export type Usage = {
 
 export type Reading = { entries: Entry[]; usage: Usage }
 
+/** What to read: an image of the page, or text copied from it. */
+export type Source = Blob | string
+
 /** A failure with a message that can be shown to the user as is. */
 export class ReadError extends Error {}
 
@@ -45,16 +49,16 @@ const Extraction = z.object({
   ),
 })
 
-const SYSTEM = `あなたは、法律書のページを撮影した写真から、そこで引用されている文献を書き出します。結果は研究者の「未読文献リスト」に入り、後でその文献を探すために使われます。著者名・巻号・年・頁が1字でも違うと探せなくなるので、正確さを最優先にしてください。
+const SYSTEM = `あなたは、法律書や論文のページから、そこで引用されている文献を書き出します。ページは、撮影した写真、画面のスクリーンショット、または PDF からコピーした文章のいずれかで渡されます。結果は研究者の「未読文献リスト」に入り、後でその文献を探すために使われます。著者名・巻号・年・頁が1字でも違うと探せなくなるので、正確さを最優先にしてください。
 
 書き出すもの
-- 写真に写っている文献（書籍・論文・判例評釈・判例解説など）の引用を、1文献につき1件として書き出します。脚注・本文・文献表のどこにあっても対象です。縦組でも横組でも同じです。
+- そこに現れる文献（書籍・論文・判例評釈・判例解説など）の引用を、1文献につき1件として書き出します。脚注・本文・文献表のどこにあっても対象です。縦組でも横組でも同じです。
 - 裁判例そのもの（「最判平成6年5月31日民集48巻4号1065頁」など）や法令の条文は文献ではないので含めません。
 - 文献どうしをつなぐ地の文（「〜を採るものとしては、」「などがあり、」など）は含めません。
-- 文献が1つも写っていなければ、citations を空の配列にします。
+- 文献が1つもなければ、citations を空の配列にします。
 
 書き方
-- 表記は紙面のとおりに写します。「同・」「前掲」「〔初出2001〕」「以下」なども省かずに残します。
+- 表記は原文のとおりに写します。「同・」「前掲」「〔初出2001〕」「以下」なども省かずに残します。
 - ただし漢数字で書かれた巻・号・年・頁は算用数字に直し、数字と丸括弧は半角にします。例：「法教一七四号（一九九五）七五頁」→「法教174号(1995)75頁」、「法学六八巻一号（二〇〇四）一五頁」→「法学68巻1号(2004)15頁」。題名や固有名詞の一部である漢数字（「一考察」など）は直しません。
 - 欧文の文献は原綴のまま、アクセントやウムラウトも含めて写します。
 - note には、その文献が属する脚注の番号が分かればそれを入れます（例："1"）。分からなければ空文字にします。
@@ -62,7 +66,8 @@ const SYSTEM = `あなたは、法律書のページを撮影した写真から�
 読めないとき
 - 指やページの端で隠れている、ぼけている、行が途中で切れているなどで読み切れない文字があるときは、推測で埋めずにその文字を「〓」と書き、uncertain を true にします。もっともらしい字で補うより、読めなかったと分かるほうが役に立ちます。
 - 読めてはいるが字形が紛らわしく自信がない場合も、uncertain を true にします。
-- 紙の裏から透けて見える隣のページの文字は無視します。`
+- 紙の裏から透けて見える隣のページの文字は無視します。
+- PDF からコピーした文章は、改行の位置や行の順序が乱れていたり、行末のハイフンや余計な空白が入っていたりします。文脈から確実に復元できる範囲で整え、復元しきれない文献は uncertain を true にします。`
 
 function toBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -106,11 +111,31 @@ function explain(error: unknown): ReadError {
   return new ReadError(error instanceof Error ? error.message : String(error))
 }
 
-export async function readPage(image: Blob, apiKey: string, model: ModelId): Promise<Reading> {
-  const mediaType = MEDIA_TYPES.find((t) => t === image.type) as MediaType | undefined
-  if (!mediaType) {
-    throw new ReadError('この形式の画像は読み取れません。JPEG か PNG で撮影してください。')
+async function toContent(source: Source): Promise<Anthropic.Beta.BetaContentBlockParam[]> {
+  if (typeof source === 'string') {
+    // Tags keep the pasted text apart from the request, whatever it contains.
+    return [
+      {
+        type: 'text',
+        text: `次の文章で引用されている文献を書き出してください。\n\n<pasted_text>\n${source}\n</pasted_text>`,
+      },
+    ]
   }
+  const mediaType = MEDIA_TYPES.find((t) => t === source.type) as MediaType | undefined
+  if (!mediaType) {
+    throw new ReadError('この形式の画像は読み取れません。JPEG か PNG の画像を使ってください。')
+  }
+  return [
+    {
+      type: 'image',
+      source: { type: 'base64', media_type: mediaType, data: await toBase64(source) },
+    },
+    { type: 'text', text: 'このページで引用されている文献を書き出してください。' },
+  ]
+}
+
+export async function readSource(source: Source, apiKey: string, model: ModelId): Promise<Reading> {
+  const content = await toContent(source)
 
   // The key belongs to the person using this device and never leaves it except
   // in the request to the API, which is what this option is asking us to confirm.
@@ -129,27 +154,16 @@ export async function readPage(image: Blob, apiKey: string, model: ModelId): Pro
       model,
       max_tokens: 16000,
       system: SYSTEM,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'image',
-              source: { type: 'base64', media_type: mediaType, data: await toBase64(image) },
-            },
-            { type: 'text', text: 'このページで引用されている文献を書き出してください。' },
-          ],
-        },
-      ],
+      messages: [{ role: 'user', content }],
       output_config: { effort: 'medium', format: betaZodOutputFormat(Extraction) },
       ...fallback,
     })
 
     if (response.stop_reason === 'refusal') {
-      throw new ReadError('この写真の読み取りはモデルに断られました。別のモデルで試してください。')
+      throw new ReadError('この内容の読み取りはモデルに断られました。別のモデルで試してください。')
     }
     if (response.stop_reason === 'max_tokens') {
-      throw new ReadError('文献が多すぎて読み取りが途中で切れました。範囲を狭めて撮り直してください。')
+      throw new ReadError('文献が多すぎて読み取りが途中で切れました。範囲を狭めてやり直してください。')
     }
     if (!response.parsed_output) {
       throw new ReadError('読み取り結果を解釈できませんでした。もう一度試してください。')
