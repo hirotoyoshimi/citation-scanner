@@ -65,6 +65,9 @@ export default function App() {
   const settings = { ...defaultSettings, ...stored }
 
   const fileInput = useRef<HTMLInputElement>(null)
+  const libraryInput = useRef<HTMLInputElement>(null)
+  // The photo as sent to the reader, kept so it can be read again with another model.
+  const [lastImage, setLastImage] = useState<Blob | null>(null)
 
   useEffect(() => {
     return () => {
@@ -76,15 +79,23 @@ export default function App() {
     const file = event.target.files?.[0]
     event.target.value = '' // so picking the same photo again fires a change
     if (!file) return
+    setStep('reading')
+    const image = await prepareImage(file, engine === 'claude' ? CLAUDE_MAX_EDGE : OCR_MAX_EDGE)
+    setLastImage(image)
+    setImageUrl(URL.createObjectURL(image))
+    await read(image, model)
+  }
+
+  async function read(image: Blob, withModel: ModelId) {
+    // A failed re-read should leave the earlier result on screen, not discard it.
+    const fallbackStep: Step = step === 'review' ? 'review' : 'capture'
     setError(null)
     setProgress(0)
     setStep('reading')
     try {
-      const image = await prepareImage(file, engine === 'claude' ? CLAUDE_MAX_EDGE : OCR_MAX_EDGE)
-      setImageUrl(URL.createObjectURL(image))
       let entries: Entry[]
       if (engine === 'claude') {
-        const reading = await readPage(image, apiKey.trim(), model)
+        const reading = await readPage(image, apiKey.trim(), withModel)
         entries = reading.entries
         setUsage(reading.usage)
       } else {
@@ -93,14 +104,14 @@ export default function App() {
       }
       if (entries.length === 0) {
         setError('文献を読み取れませんでした。文献の部分がはっきり写るように撮り直してみてください。')
-        setStep('capture')
+        setStep(fallbackStep)
         return
       }
       setItems(entries.map((e) => ({ id: nextId++, ...e, checked: true })))
       setStep('review')
     } catch (e) {
       setError(`読み取りに失敗しました：${e instanceof Error ? e.message : String(e)}`)
-      setStep('capture')
+      setStep(fallbackStep)
     }
   }
 
@@ -156,6 +167,7 @@ export default function App() {
   function reset() {
     setItems([])
     setUsage(null)
+    setLastImage(null)
     setImageUrl(null)
     setError(null)
     setStep('capture')
@@ -186,6 +198,14 @@ export default function App() {
         hidden
         onChange={onFile}
         data-testid="camera"
+      />
+      <input
+        ref={libraryInput}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={onFile}
+        data-testid="library"
       />
 
       {step === 'capture' && (
@@ -226,6 +246,14 @@ export default function App() {
             onClick={() => fileInput.current?.click()}
           >
             撮影する
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={needsKey}
+            onClick={() => libraryInput.current?.click()}
+          >
+            撮ってある写真を選ぶ
           </button>
 
           <details open={readerOpen} onToggle={(e) => setReaderOpen(e.currentTarget.open)}>
@@ -340,6 +368,25 @@ export default function App() {
               {usage.inputTokens.toLocaleString()} / 出力 {usage.outputTokens.toLocaleString()} トークン
               {usage.costUsd !== null && `・約 $${usage.costUsd.toFixed(3)}`}
             </p>
+          )}
+
+          {engine === 'claude' && lastImage && (
+            <div className="reread">
+              <select
+                value={model}
+                onChange={(e) => setModel(e.target.value as ModelId)}
+                aria-label="読み直すモデル"
+              >
+                {MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className="secondary" onClick={() => read(lastImage, model)}>
+                同じ写真を読み直す
+              </button>
+            </div>
           )}
 
           <ul className="items">
