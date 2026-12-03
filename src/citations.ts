@@ -4,6 +4,8 @@ export type Entry = {
   /** Footnote marker as printed, e.g. "12)" — empty when the entry has none. */
   note: string
   text: string
+  /** Set by the reader when it could not make out part of the citation. */
+  uncertain?: boolean
 }
 
 // Kana, Han, CJK punctuation and full-width forms.

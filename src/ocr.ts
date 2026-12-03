@@ -5,6 +5,9 @@ import { createWorker, OEM, PSM } from 'tesseract.js'
 import type { Bbox, Worker } from 'tesseract.js'
 import { cjkRatio } from './citations.ts'
 
+/** Long edge that is enough for Tesseract; larger only slows it down. */
+export const MAX_IMAGE_EDGE = 2400
+
 export type OcrMode = 'auto' | 'ja' | 'ja-vert' | 'western'
 
 export const OCR_MODES: { value: OcrMode; label: string }[] = [
@@ -114,16 +117,14 @@ export async function recognizePage(
   return paragraphs.map((p) => p.map((l) => l.text))
 }
 
-const MAX_EDGE = 2400
-
 /**
- * Phone photos are far larger than OCR needs; shrinking them makes recognition
- * several times faster. Also applies the EXIF rotation.
+ * Phone photos are larger than either reader uses; shrinking them makes
+ * recognition faster and the upload smaller. Also applies the EXIF rotation.
  */
-export async function prepareImage(file: Blob): Promise<Blob> {
+export async function prepareImage(file: Blob, maxEdge: number): Promise<Blob> {
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
-    const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height))
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height))
     const canvas = document.createElement('canvas')
     canvas.width = Math.round(bitmap.width * scale)
     canvas.height = Math.round(bitmap.height * scale)
@@ -134,7 +135,7 @@ export async function prepareImage(file: Blob): Promise<Blob> {
     )
     return blob ?? file
   } catch {
-    // A format the browser cannot decode into a canvas; let Tesseract try it as is.
+    // A format the browser cannot decode into a canvas; pass it on as it is.
     return file
   }
 }

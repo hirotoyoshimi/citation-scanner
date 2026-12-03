@@ -221,9 +221,24 @@ progress {
   align-items: center;
 }
 
-.note {
+.note,
+.usage {
   font-size: 0.8rem;
   color: var(--muted);
+}
+
+.warn {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--error);
+}
+
+.items li.unsure textarea {
+  border-color: var(--error);
+}
+
+.primary:disabled {
+  opacity: 0.5;
 }
 
 .actions {
