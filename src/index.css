@@ -227,6 +227,23 @@ progress {
   color: var(--muted);
 }
 
+.reread {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+  margin-bottom: 0.5rem;
+}
+
+.reread select {
+  flex: 1;
+  min-width: 0;
+}
+
+.reread .secondary {
+  flex: 1;
+  margin-bottom: 0;
+}
+
 .warn {
   font-size: 0.8rem;
   font-weight: 600;
